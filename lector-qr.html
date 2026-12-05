@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lector QR | Asistencia QR</title>
+  <style>
+    /* Bloqueo estricto de scroll */
+    html, body {
+      height: 100vh !important;
+      width: 100vw !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      overflow: hidden !important;
+      background: #0b1220;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #eef2ff;
+    }
+
+    #app {
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      height: 50px;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #111827;
+      border-bottom: 1px solid #334155;
+      flex-shrink: 0;
+    }
+
+    .topbar span { color: #94a3b8; }
+
+    /* Layout: Escáner al centro (ancho fijo/proporcional) e Historial al costado */
+    .dashboard-layout {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 500px 320px 1fr; /* Centra la tarjeta y deja el historial al costado */
+      grid-template-areas: ". scanner history .";
+      gap: 20px;
+      padding: 20px;
+      height: calc(100vh - 50px);
+      box-sizing: border-box;
+      align-items: center;
+    }
+
+    /* TARJETA BLANCA FLOTANTE (AL CENTRO) */
+    .scanner-card {
+      grid-area: scanner;
+      background: #ffffff;
+      color: #111827;
+      border-radius: 20px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      /* Efecto Flotante */
+      transform: translateY(-8px);
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45), 0 0 15px rgba(255, 255, 255, 0.05);
+      box-sizing: border-box;
+    }
+
+    .heading-box h1 {
+      font-size: 1.3rem;
+      margin: 0 0 2px 0;
+    }
+    .heading-box p {
+      font-size: 0.8rem;
+      color: #64748b;
+      margin: 0;
+    }
+
+    /* Visor de Cámara Cuadrado y Espacioso */
+    .camera-wrap {
+      position: relative;
+      width: 100%;
+      height: 280px; /* Alto proporcional para forma cuadrada */
+      background: #020617;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .camera-wrap video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .scan-frame {
+      position: absolute;
+      inset: 15% 20%;
+      border: 2px solid rgba(255, 255, 255, 0.75);
+      border-radius: 12px;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+    }
+
+    .scan-flash {
+      animation: flash-green 0.5s ease-out;
+    }
+    @keyframes flash-green {
+      0% { box-shadow: 0 0 0 8px #22c55e; }
+      100% { box-shadow: 0 0 0 0px transparent; }
+    }
+
+    /* Sección DNI Compacta */
+    .manual-box {
+      background: #f8fafc;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .manual-box label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #475569;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .manual-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .manual-row input {
+      width: 110px;
+      padding: 6px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      text-align: center;
+      outline: none;
+    }
+
+    .manual-row input:focus {
+      border-color: #2563eb;
+    }
+
+    .btn {
+      border: 0;
+      border-radius: 6px;
+      padding: 6px 14px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    .btn:hover { background: #1d4ed8; }
+    .ghost { background: #1e293b; color: #f8fafc; border: 1px solid #475569; }
+
+    /* Estado */
+    .status {
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .status.info { background: #eff6ff; color: #1d4ed8; }
+    .status.success { background: #ecfdf5; color: #047857; }
+    .status.warning { background: #fffbeb; color: #92400e; }
+    .status.error { background: #fef2f2; color: #b91c1c; }
+
+    /* PANEL HISTORIAL AL COSTADO DERECHO */
+    .history-panel {
+      grid-area: history;
+      background: #111827;
+      border: 1px solid #1e293b;
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      height: 440px; /* Tamaño fijo acorde al área central */
+      box-sizing: border-box;
+    }
+
+    .history-header {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 6px;
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    .history-item {
+      background: #1e293b;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border-left: 3px solid #3b82f6;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      animation: fadeIn 0.3s ease-in;
+    }
+
+    .history-item.tardanza {
+      border-left-color: #eab308;
+    }
+
+    .history-name {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .history-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.7rem;
+      color: #94a3b8;
+    }
+
+    .empty-history {
+      color: #64748b;
+      font-size: 0.8rem;
+      text-align: center;
+      margin-top: 30px;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+  <link rel="stylesheet" href="assets/css/scanner.css">
+  <style>
+    /* V86: lector de una columna, táctil y sin desbordamiento horizontal. */
+    @media (max-width: 800px) {
+      html,body{width:100%!important;min-height:100%!important;height:auto!important;overflow-x:hidden!important;overflow-y:auto!important}
+      #app{height:auto!important;min-height:100dvh!important;max-width:100vw}
+      .topbar{height:auto!important;min-height:56px;padding:10px 12px!important;gap:8px}
+      .topbar>div{min-width:0;font-size:14px}.topbar span{display:block;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .topbar .btn{padding:10px 12px;white-space:nowrap;min-height:42px}
+      .dashboard-layout{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:12px!important;padding:12px!important;height:auto!important;min-height:0!important}
+      .scanner-card{width:100%!important;max-width:600px;margin:0 auto;transform:none!important;padding:14px!important;gap:10px!important;border-radius:16px}
+      .heading-box h1{font-size:1.12rem}.heading-box p{font-size:.77rem;line-height:1.35}
+      .camera-wrap{height:auto!important;aspect-ratio:4/3;max-height:49dvh;min-height:195px}
+      .scan-frame{inset:16% 18%}
+      .manual-box{flex-wrap:wrap;align-items:stretch}.manual-box label{width:100%}
+      .manual-row{width:100%;display:flex}.manual-row input{width:0!important;flex:1;min-width:0;font-size:16px!important;min-height:44px}
+      .manual-row .btn{min-height:44px;padding:10px 15px;font-size:14px}
+      .status{font-size:13px;line-height:1.4;padding:10px!important;overflow-wrap:anywhere}
+      .history-panel{width:100%;max-width:600px;margin:0 auto;height:auto!important;min-height:110px;max-height:230px;overflow:hidden;padding:12px!important}
+      .history-list{overflow-y:auto!important;min-height:0;max-height:175px}
+      .history-name{white-space:normal;overflow-wrap:anywhere}
+      .center{min-height:100dvh!important;padding:12px!important}
+      .login-card{width:min(430px,100%)!important;padding:20px!important}
+      .login-card input{font-size:16px!important;min-height:46px}
+    }
+    @media (max-width:360px){.camera-wrap{min-height:165px}.scanner-card{padding:10px!important}.topbar{padding:8px!important}}
+  </style>
+</head>
+<body>
+<div id="app"></div>
+<script src="assets/js/localbackend.js"></script>
+<script src="assets/js/jsQR.js"></script>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+const historyData = [];
+
+// V80: tres señales distintas, reproducidas localmente con Web Audio.
+// El volumen final depende del dispositivo y del volumen del sistema.
+let scanAudioContext = null;
+function getScanAudio() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!scanAudioContext) scanAudioContext = new AudioCtx();
+  if (scanAudioContext.state === 'suspended') scanAudioContext.resume().catch(() => {});
+  return scanAudioContext;
+}
+function scanTone(ctx, frequencyStart, frequencyEnd, startOffset, duration, level = 0.32) {
+  const start = ctx.currentTime + startOffset;
+  const oscillator = ctx.createOscillator();
+  const gain = ctx.createGain();
+  oscillator.type = 'square';
+  oscillator.frequency.setValueAtTime(frequencyStart, start);
+  oscillator.frequency.exponentialRampToValueAtTime(frequencyEnd, start + duration);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(level, start + 0.012);
+  gain.gain.setValueAtTime(level, start + Math.max(0.013, duration - 0.055));
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  oscillator.connect(gain);
+  gain.connect(ctx.destination);
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.005);
+  oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+}
+function playScanSound(result) {
+  try {
+    const ctx = getScanAudio();
+    if (!ctx || ctx.state !== 'running') return;
+    if (result === 'success') {
+      // Confirmación: tono ascendente, brillante y corto.
+      scanTone(ctx, 660, 1050, 0, 0.23, 0.34);
+    } else if (result === 'duplicate') {
+      // Ya registrado: dos pitidos medios claramente separados.
+      scanTone(ctx, 720, 720, 0, 0.12, 0.31);
+      scanTone(ctx, 720, 720, 0.19, 0.12, 0.31);
+    } else {
+      // Rechazado: tono descendente grave.
+      scanTone(ctx, 480, 220, 0, 0.32, 0.33);
+    }
+  } catch (e) { console.warn('Audio de escáner no disponible:', e); }
+}
+function isDuplicateScanError(error) {
+  // El backend devuelve 409 también para otros errores; no usar solo el código HTTP.
+  return error && error.httpStatus === 409 &&
+    /(?:entrada|salida|asistencia)\s+ya\s+(?:fue|est[aá])\s+registrad[ao]|ya\s+(?:se\s+)?registr[oó]/i.test(error.message || '');
+}
+// Desbloquea el audio al pulsar cualquier control, sin interferir con la cámara.
+document.addEventListener('pointerdown', getScanAudio, {passive:true});
+document.addEventListener('keydown', getScanAudio);
+
+async function post(url, data) {
+  const r = await fetch('api/' + url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(data)
+  });
+  const j = await r.json();
+  if (!j.success) { const err = new Error(j.message || 'Error'); err.httpStatus = r.status; throw err; }
+  return j.data;
+}
+
+function updateHistoryUI(studentName, state, time) {
+  historyData.unshift({ name: studentName, state: state, time: time });
+  if (historyData.length > 5) historyData.pop();
+
+  const listEl = document.getElementById('historyList');
+  listEl.innerHTML = historyData.map(item => `
+    <div class="history-item ${item.state === 'TARDANZA' ? 'tardanza' : ''}">
+      <div class="history-name">${esc(item.name)}</div>
+      <div class="history-meta">
+        <span>${item.state === 'SALIDA' ? '🔵 Salida' : (item.state === 'TARDANZA' ? '🟡 Tardanza' : '🟢 Entrada')}</span>
+        <span>${esc(item.time)}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+
+function mountLogin() {
+  document.getElementById('app').innerHTML = `
+  <!-- LOGIN -->
+  <main class="center" style="height:100vh; display:grid; place-items:center;">
+    <section class="card login-card" style="background:#fff; padding:24px; border-radius:16px; color:#111; text-align:center;">
+      <div class="logo">QR</div>
+      <h1>Lector QR</h1>
+      <p style="color:#64748b">Estación de registro de asistencia</p>
+      <form id="loginForm">
+        <label style="display:block; text-align:left; margin-bottom:8px">Usuario<input id="username" style="width:100%; padding:8px" autocomplete="username" required></label>
+        <label style="display:block; text-align:left; margin-bottom:12px">Contraseña<input id="password" type="password" style="width:100%; padding:8px" autocomplete="current-password" required></label>
+        <div id="loginMsg"></div>
+        <button class="btn" style="width:100%">Ingresar al lector</button>
+      </form>
+    </section>
+  </main>`;
+document.getElementById('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const msg = document.getElementById('loginMsg');
+  try {
+    await post('auth.php?action=login_scanner', {
+      username: document.getElementById('username').value,
+      password: document.getElementById('password').value
+    });
+    location.reload();
+  } catch (x) {
+    msg.innerHTML = '<div class="status error">' + esc(x.message) + '</div>';
+  }
+};
+}
+
+function mountScanner(u) {
+  document.getElementById('app').innerHTML = `
+  <header class="topbar">
+    <div><b>📷 Lector QR</b><span> · ${esc(u.NOMBRE || u.USUARIO)}</span></div>
+    <button id="logout" class="btn ghost">Cerrar sesión</button>
+  </header>
+  <header class="topbar">
+    <div><b>📷 Lector QR</b><span> · </span></div>
+    <button id="logout" class="btn ghost">Cerrar sesión</button>
+  </header>
+
+  <div class="dashboard-layout">
+    
+    <!-- RECUADRO ESCÁNER AL CENTRO (FLOTANTE) -->
+    <div class="scanner-card">
+      <div class="heading-box">
+        <h1>Escáner automático Entrada / Salida</h1>
+        <p>Solo aproxime el QR. El sistema determina automáticamente entrada o salida según el horario configurado.</p>
+      </div>
+
+      <div class="camera-wrap" id="cameraWrap">
+        <video id="cam" autoplay playsinline muted></video>
+        <canvas id="qrCanvas" hidden></canvas>
+        <div class="scan-frame"></div>
+      </div>
+
+      <div id="status" class="status info">Solicitando acceso a la cámara…</div>
+
+      <!-- Respaldo DNI -->
+      <div class="manual-box">
+        <label>DNI manual:</label>
+        <div class="manual-row">
+          <input id="dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos">
+          <button id="manualBtn" class="btn">Registrar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- LISTA DE REGISTROS AL COSTADO DERECHO -->
+    <div class="history-panel">
+      <div class="history-header">📋 Últimos 5 Registros</div>
+      <div class="history-list" id="historyList">
+        <div class="empty-history">Esperando escaneos…</div>
+      </div>
+    </div>
+
+  </div>`;
+let stream = null, detector = null, timer = null, lastAt = 0, lastRaw = '';
+const statusEl = document.getElementById('status');
+
+
+function status(text, type = 'info') {
+  statusEl.className = 'status ' + type;
+  statusEl.innerHTML = text;
+}
+
+function triggerScanSignal() {
+  playScanSound('success');
+  const wrap = document.getElementById('cameraWrap');
+  wrap.classList.remove('scan-flash');
+  void wrap.offsetWidth;
+  wrap.classList.add('scan-flash');
+}
+
+async function register(raw) {
+  raw = String(raw || '').trim();
+  if (!raw) return;
+  
+  const now = Date.now();
+  if (raw === lastRaw && now - lastAt < 2500) return;
+  lastRaw = raw;
+  lastAt = now;
+
+  try {
+    const d = await post('crud.php?module=attendance&op=register', {qrCode: raw, tipo: 'AUTO'});
+    triggerScanSignal();
+    
+    status('✅ <b>' + esc(d.student.NOMBRE_COMPLETO) + '</b> · ' + (d.mode==='SALIDA'?'🔵 SALIDA':'🟢 ENTRADA') + ' · ' + esc(d.time), 'success');
+    updateHistoryUI(d.student.NOMBRE_COMPLETO, d.mode==='SALIDA'?'SALIDA':d.state, d.time);
+    document.getElementById('dni').value = '';
+    // V52: procesa el correo en segundo plano sin frenar el lector QR.
+    if(d.mode!=='SALIDA') setTimeout(async () => { try { const aid=encodeURIComponent(d.attendanceId||''); const r=await fetch('api/process_mail_queue.php?attendance_id='+aid+'&_='+Date.now(), {cache:'no-store', credentials:'same-origin'}); await r.json(); } catch(e) { console.warn('Correo pendiente:', e); } }, 80);
+  } catch (e) {
+    const duplicate = isDuplicateScanError(e);
+    playScanSound(duplicate ? 'duplicate' : 'error');
+    status((duplicate ? '⚠️ ' : '❌ ') + esc(e.message), duplicate ? 'warning' : 'error');
+  }
+}
+
+async function start() {
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw Error('Este navegador no permite acceder a la cámara.');
+    }
+
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } }
+    });
+
+    const video = document.getElementById('cam');
+    video.srcObject = stream;
+    await video.play();
+    status('🟢 Cámara activa. Buscando QR…', 'success');
+
+    const canvas = document.getElementById('qrCanvas');
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+
+    if ('BarcodeDetector' in window) {
+      try { detector = new BarcodeDetector({formats: ['qr_code']}); } catch (e) { detector = null; }
+    }
+
+    let busy = false;
+    timer = setInterval(async () => {
+      if (busy || video.readyState < 2) return;
+      busy = true;
+      try {
+        let raw = '';
+        if (detector) {
+          try {
+            const codes = await detector.detect(video);
+            if (codes[0]?.rawValue) raw = codes[0].rawValue;
+          } catch (e) {}
+        }
+        if (!raw && typeof window.jsQR === 'function') {
+          const w = Math.min(video.videoWidth || 640, 960);
+          const h = Math.round(w * (video.videoHeight || 360) / (video.videoWidth || 640));
+          canvas.width = w;
+          canvas.height = h;
+          ctx.drawImage(video, 0, 0, w, h);
+          const image = ctx.getImageData(0, 0, w, h);
+          const code = window.jsQR(image.data, image.width, image.height, {inversionAttempts: 'attemptBoth'});
+          if (code?.data) raw = code.data;
+        }
+        if (raw) await register(raw);
+      } finally {
+        busy = false;
+      }
+    }, 220);
+  } catch (e) {
+    if (e.name === 'NotFoundError' || e.name === 'DevicesNotFoundError') {
+      status('❌ No se encontró ninguna cámara conectada.', 'error');
+    } else if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
+      status('❌ Permiso de cámara denegado.', 'error');
+    } else {
+      status('❌ ' + esc(e.message), 'error');
+    }
+  }
+}
+
+document.getElementById('manualBtn').onclick = () => register(document.getElementById('dni').value);
+document.getElementById('dni').onkeydown = e => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    register(e.target.value);
+  }
+};
+document.getElementById('logout').onclick = async () => {
+  try { await post('auth.php?action=logout_scanner', {}); } finally { location.reload(); }
+};
+
+
+  start();
+}
+
+(async () => {
+  try {
+    const d = await post('auth.php?action=me', {}).catch(() => null);
+    const r = await fetch('api/auth.php?action=me'); const j = await r.json();
+    const u = j.data && j.data.user;
+    if (!u) return mountLogin();
+    if (String(u.ROL || '').toUpperCase() !== 'AUXILIAR') {
+      document.getElementById('app').innerHTML = '<main class="center" style="height:100vh;display:grid;place-items:center"><section class="card login-card" style="background:#fff;padding:24px;border-radius:16px;color:#111;text-align:center"><div class="logo">QR</div><h1>Acceso restringido</h1><p>Esta estación está reservada para usuarios con rol <b>AUXILIAR</b>.</p><a class="btn" href="index.html">Volver al sistema</a></section></main>';
+      return;
+    }
+    mountScanner(u);
+  } catch (e) { mountLogin(); }
+})();
+</script>
+</body>
+</html>
